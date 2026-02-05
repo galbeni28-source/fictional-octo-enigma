@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSK Monitor - Ultra Edition</title>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+        body { font-family: -apple-system, sans-serif; background: #f2f2f7; margin: 0; padding: 10px; display: flex; justify-content: center; }
+        .container { background: white; padding: 20px; border-radius: 20px; width: 100%; max-width: 450px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center; }
+        .hidden { display: none; }
+        input, select { width: 100%; padding: 14px; margin: 8px 0; border: 1px solid #ddd; border-radius: 12px; font-size: 16px; box-sizing: border-box; }
+        .btn { background: #007aff; color: white; border: none; padding: 15px; border-radius: 12px; width: 100%; font-weight: bold; cursor: pointer; }
+        .row { display: flex; justify-content: space-between; padding: 12px; border-radius: 10px; margin-bottom: 6px; font-weight: bold; border: 1px solid rgba(0,0,0,0.05); transition: background 0.3s; }
+        .active { background: #d1f7d1; color: #155724; border-left: 6px solid #28a745; } 
+        .working { background: #e1f5ff; color: #004085; border-left: 6px solid #007aff; } 
+        .warning { background: #ffdada; color: #a30000; border-left: 6px solid #ff3b30; animation: shake 0.5s; } 
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(4px); } 75% { transform: translateX(-4px); } }
+        #qrcode { display: flex; justify-content: center; margin: 20px 0; padding: 15px; background: white; border-radius: 15px; border: 1px solid #eee; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div id="loginSection">
+        <h2>RSK Monitor</h2>
+        <button class="btn" onclick="createNewLobby()" style="background:#5856d6">NEUE LOBBY STARTEN</button>
+    </div>
+
+    <div id="studentApp" class="hidden">
+        <h3>Monitor aktiv</h3>
+        <input type="text" id="studentName" placeholder="Dein Vorname">
+        <select id="appSelect" onchange="sendData('Wechsel')">
+            <option value="Start">-- App wählen --</option>
+            <optgroup label="Bayerische Portale">
+                <option value="Mebis">Mebis</option><option value="ByCS">ByCS</option><option value="Schulmanager">Schulmanager</option>
+            </optgroup>
+            <optgroup label="Google Welt">
+                <option value="Google Suche">Google Suche</option><option value="Google Classroom">Google Classroom</option><option value="Google Docs">Google Docs</option><option value="Google Tabellen">Google Tabellen</option><option value="Google Drive">Google Drive</option>
+            </optgroup>
+            <optgroup label="Lernen & Mathe">
+                <option value="Anton">Anton</option><option value="Mathegym">Mathegym</option><option value="Schlaukopf">Schlaukopf</option><option value="GeoGebra">GeoGebra</option><option value="Duolingo">Duolingo</option><option value="Wikipedia">Wikipedia</option><option value="DeepL">DeepL Translator</option>
+            </optgroup>
+            <optgroup label="Microsoft Office">
+                <option value="Excel">Excel</option><option value="Word">Word</option><option value="PowerPoint">PowerPoint</option><option value="OneNote">OneNote</option><option value="Teams">Teams</option>
+            </optgroup>
+            <optgroup label="Kreativ & Medien">
+                <option value="GarageBand">GarageBand</option><option value="iMovie">iMovie</option><option value="GoodNotes">GoodNotes</option><option value="Canva">Canva</option><option value="Sketchbook">Sketchbook</option><option value="YouTube Kids">YouTube Kids</option><option value="Safari">Safari (Recherche)</option>
+            </optgroup>
+            <option value="Pause">Pause / Fertig</option>
+        </select>
+    </div>
+
+    <div id="teacherApp" class="hidden">
+        <h3>Live-Monitor (30s Reaktionszeit)</h3>
+        <div id="qrcode"></div>
+        <div id="studentList" style="text-align: left; max-height: 400px; overflow-y: auto;"></div>
+        <button class="btn" style="background:#ff9500; margin-top:20px;" onclick="resetWarnings()">Warnungen löschen</button>
+        <button class="btn" style="background:#8e8e93; margin-top: 8px;" onclick="location.reload()">Beenden</button>
+    </div>
+</div>
+
+<script>
+    let topic, students = {}, lastReset = 0;
+    const urlParams = new URLSearchParams(window.location.search);
+    
+    if (urlParams.get('l')) {
+        topic = urlParams.get('l');
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('studentApp').classList.remove('hidden');
+        setInterval(() => sendData('Heartbeat'), 15000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sendData('ZURÜCK'); });
+    }
+
+    function createNewLobby() {
+        topic = "RSK-" + Math.random().toString(36).substring(2, 10).toUpperCase();
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('teacherApp').classList.remove('hidden');
+        new QRCode(document.getElementById("qrcode"), { text: window.location.origin + window.location.pathname + "?l=" + topic, width: 200, height: 200 });
+        const eventSource = new EventSource(`https://ntfy.sh/${topic}/sse`);
+        eventSource.onmessage = (e) => {
+            const data = JSON.parse(e.data); const msg = JSON.parse(data.message);
+            if (data.time * 1000 > lastReset) { students[msg.n] = { a: msg.a, t: Date.now(), i: msg.i }; updateUI(); }
+        };
+    }
+
+    function sendData(info = 'Aktiv') {
+        const n = document.getElementById('studentName').value.trim(), a = document.getElementById('appSelect').value;
+        if (topic && n && a !== "Start") fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: JSON.stringify({ n, a, i: info }) });
+    }
+
+    function resetWarnings() {
+        lastReset = Date.now();
+        for (let n in students) { students[n].i = 'Aktiv'; students[n].t = Date.now(); }
+        updateUI();
+    }
+
+    function updateUI() {
+        const list = document.getElementById('studentList'); list.innerHTML = "";
+        const now = Date.now();
+        Object.keys(students).sort().forEach(n => {
+            const s = students[n], diff = now - s.t;
+            let c = "active", txt = "Online";
+            
+            if (s.i === 'ZURÜCK' || diff > 30000) { 
+                c = "warning"; txt = "Nutzung einer anderen App"; 
+            } else if (diff > 15000) { 
+                c = "working"; txt = "In App aktiv"; 
+            }
+            
+            const div = document.createElement('div'); div.className = "row " + c;
+            div.innerHTML = `<span>${n}<br><small style='font-size:10px;'>${txt}</small></span><span>${s.a}</span>`;
+            list.appendChild(div);
+        });
+    }
+    setInterval(updateUI, 2000);
+</script>
+</body>
+</html>
